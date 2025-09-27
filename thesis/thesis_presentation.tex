@@ -1,0 +1,378 @@
+\documentclass{beamer}
+
+% ====== THEME & PACKAGES ======
+\usetheme{Madrid}
+\usecolortheme{default}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{threeparttable}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,decorations.markings, overlay-beamer-styles, positioning,shapes.geometric}
+
+% Metadata
+\title[Deterministic Hashing]{Deterministic Hashing: Bachelor Thesis}
+\author[Piotr Hanczar]{Piotr Hanczar}
+\institute[University of Wrocław]{University of Wroclaw \\ Supervisor: Dr~Paweł Gawrychowski}
+\date{September 5, 2025}
+
+% Shortcuts
+\newcommand{\ph}{\phi}
+\newcommand{\ps}{\psi}
+
+\begin{document}
+
+% 1. TITLE
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% 2. MOTIVATION / PROBLEM 
+\section{Motivation \& Problem}
+\begin{frame}{Motivation \& Problem Statement}
+  \begin{itemize}[<+->]
+    \item Dictionary problem: given universe U, maintain $S \subseteq U$ with operations such as membership test, insertions and deletions.
+    \item Example: Representing a graph. Accessing, inserting and deleting edges.
+  \end{itemize}
+\end{frame}
+
+% 3. MOTIVATION / PROBLEM (cont.)
+\section{Motivation \& Problem (cont.)}
+\begin{frame}{Motivation \& Problem Statement (cont.)}
+  \begin{itemize}[<+->]
+    \item Static dictionary problem: $S$ fixed ($n = |S|$); optimize construction and membership query time and space usage.
+    \item Our additional constraint: $|U|=n^{O(1)}$.
+    \item Goal: $O(1)$ query, $O(n)$ space; minimize construction time.
+    \item Existing algorithms achieve this with \emph{expected} $O(n)$ construction time (e.g., FKS scheme, double displacement). 
+    \item Our aim: remove randomization. The gap to $O(n)$ deterministically remains open.
+  \end{itemize}
+\end{frame}
+
+% 4. OBJECTIVES
+\section{Objectives}
+\begin{frame}{Thesis Objectives}
+  \begin{itemize}[<+->]
+    \item Describe two static dictionary algorithms.
+    \begin{itemize}
+      \item Double displacement by Tarjan and Yao, later sped up by Pagh: $O(n \log n)$ construction.
+      \item Ru\v{z}i\'{c}'s construction: current fastest known solution, $O(n \log\log n)$~construction \textit{(part of the algorithm)}.
+    \end{itemize}
+    \item Provide C++ implementations.
+    \item Compare empirical results on generated datasets.
+  \end{itemize}
+\end{frame}
+
+
+
+% 5–6. Double Displacement
+\section{Double Displacement}
+\begin{frame}{Double Displacement: Main Idea}
+  \begin{itemize}[<+->]
+    \item Start with two functions such that $\phi,\psi:U\to\{0,1\}^{\log n+O(1)}$ such that $(\phi, \psi)$ is 1-1 on $S$ (straightforward because of universe reduction).
+  \end{itemize}
+
+  \vspace{0.5em}
+
+\centering
+\begin{tikzpicture}[>=Stealth,thick,yscale=0.8]
+
+  % ===================== SLIDE 2: KEYS ONLY =====================
+  \foreach \i/\x in {1/1.0,2/2.5,3/4.0,4/5.5,5/7.0,6/8.5,7/10.0}{
+    \node[visible on=<2->] (x\i) at (\x,3.2)
+      [circle,fill,inner sep=1pt,
+       label={[visible on=<2->]above:$x_{\i}$}] {};
+  }
+
+  % bucket centers
+  \coordinate (C1) at (2.8,1);
+  \coordinate (C2) at (6.2,1);
+  \coordinate (C3) at (9.6,1);
+
+  % ===================== (shifted) BUCKETS + φ-ARROWS =====================
+  % buckets (ellipses)
+  \draw[visible on=<3->] (C1) ellipse [x radius=1.45cm, y radius=0.75cm];
+  \draw[visible on=<3->] (C2) ellipse [x radius=1.35cm, y radius=0.75cm];
+  \draw[visible on=<3->] (C3) ellipse [x radius=1.35cm, y radius=0.75cm];
+
+  % dots inside buckets
+  \node[fill,circle,inner sep=1.8pt,visible on=<3->] (b1a) at (1.95,0.95) {};
+  \node[fill,circle,inner sep=1.8pt,visible on=<3->] (b1b) at (2.65,1.05) {};
+  \node[fill,circle,inner sep=1.8pt,visible on=<3->] (b1c) at (3.35,1.05) {};
+  \node[fill,circle,inner sep=1.8pt,visible on=<3->] (b1d) at (3.75,1.00) {};
+  
+  \node[fill,circle,inner sep=1.8pt,visible on=<3->] (b2a) at (5.8,0.90) {};
+  % NEW: second dot in bucket 2
+  \node[fill,circle,inner sep=1.8pt,visible on=<3->] (b2b) at (6.60,1.00) {};
+
+  \node[fill,circle,inner sep=1.8pt,visible on=<3->] (b3a) at (9.85,0.90) {};
+
+  % φ arrows (from keys to bucket dots)
+  \draw[->,visible on=<3->] (x1) -- (b1a);
+  \draw[->,visible on=<3->] (x2) .. controls (2.5,2.4) .. (b1b);
+  \draw[->,visible on=<3->] (x3) .. controls (4.1,2.4) .. (b1c);
+
+  % Keep x4 → bucket 2
+  \draw[->,visible on=<3->] (x4) -- (b2a);
+  % CHANGED: x5 now maps to bucket 2 (b2b) instead of bucket 1
+  \draw[->,visible on=<3->] (x5) .. controls (6.8,3.2) and (6.9,1.8) .. (b2b);
+
+  \draw[->,visible on=<3->] (x6) .. controls (8.6,2.3) .. (b3a);
+  % CHANGED: x7 now maps to bucket 1 (b1d) instead of bucket 3
+  \draw[->,visible on=<3->] (x7) .. controls (9.3,2.7) and (5.2,2.0) .. (b1d);
+
+  % single φ label
+  \node[visible on=<3->] at (0.3,2.15) {$\phi$};
+
+  % ===================== (shifted) ARRAY + ψ-ARROWS =====================
+  \def\ax{1.0}
+  \def\ay{-1.6}
+  \def\cellw{1.2}
+  \def\ncells{8}
+  \def\cellh{0.6}
+
+  % array outline & separators
+  \draw[visible on=<4->] (\ax,\ay) rectangle ({\ax+\cellw*\ncells},{\ay+\cellh});
+  \foreach \k in {1,...,8}{
+    \draw[visible on=<4->] ({\ax+\cellw*\k},\ay) -- ({\ax+\cellw*\k},{\ay+\cellh});
+  }
+  % cell centers c1..c8
+  \foreach \k in {1,...,8}{
+    \node[visible on=<4->] (c\k) at ({\ax+\cellw*(\k-0.5)},{\ay+\cellh/2}) {};
+  }
+
+% ψ arrows
+\draw[->,visible on=<5->] (b1a) -- (c2);
+\draw[->,visible on=<5->] (b1b) -- (c1);
+\draw[->,visible on=<5->] (b1c) -- (c4);
+\draw[->,visible on=<5->] (b1d) -- (c5);
+
+% SHOW ONLY ON MOMENT 7 (then disappear)
+\draw[->,visible on=<6>] (b2a) -- (c5);
+\draw[->,visible on=<6>] (b2b) -- (c4);
+
+% AFTER MOMENT 7: NEW RED ARROWS TO c6 and c3
+\draw[->,visible on=<7->] (b2a) -- (c6) 
+    node[midway,above,sloped] {\scalebox{0.8}{$\oplus 1$}};
+\draw[->,visible on=<7->] (b2b) -- (c3) 
+    node[midway,above,sloped] {\scalebox{0.8}{$\oplus 1$}};
+
+\draw[->,visible on=<8->] (b3a) -- (c8);
+
+% single ψ label
+\node[visible on=<4->] at (0.3,-0.2) {$\psi$};
+
+\end{tikzpicture}
+
+\vspace{0.5em}
+
+\begin{itemize}
+    \item<9-> Compute array $(a_i)$ so that $\psi'(x)=a_{\phi(x)}\oplus\psi(x)$ has fewer collisions; then $(\psi',\phi)$ is 1-1 on $S$.
+\end{itemize}
+\end{frame}
+
+
+
+\begin{frame}{Double Displacement: Main Idea (cont.)}
+  \begin{itemize}[<+->]
+    \item Only two iterations are needed to obtain a collision-free function $\;\Rightarrow\;$ \emph{double displacement}.
+    \item The displacement procedure can be implemented in \emph{expected} $O(n)$ time (algorithm~\texttt{dd\_rand}).
+    \item The method can be derandomized to run in $O(n \log n)$ time (algorithm~\texttt{dd\_derand}).
+  \end{itemize}
+\end{frame}
+
+
+% 6–7. RUZIC CONSTRUCTION
+\section{Ru\v{z}i\'{c}'s construction}
+\begin{frame}{Ru\v{z}i\'{c}'s construction: Slower Version}
+\begin{itemize}[<+->]
+\item The central challenge is to design a hashing function that reduces collisions to linear (or close to linear).
+\item Large buckets contain fewer elements, so even slower algorithms still keep the total construction $O(n)$.
+\item Small buckets can be handled with advanced data structures such as Fusion Trees.
+\item The hashing function will be of the form $h(x)=a_{\phi(x)} \oplus \psi(x)$. We aim for at most $n$ collisions.
+\item In stage $j$, determine the $j$-th bit of all $(a_i)$.
+\end{itemize}
+\end{frame}
+
+
+\begin{frame}{Ru\v{z}i\'{c}'s construction: Slower Version (cont.)}
+\centering
+\begin{tikzpicture}[>=Stealth,thick,scale=0.6,transform shape,
+  every node/.style={font=\small}
+]
+% ---- shift only the tree ----
+\begin{scope}[shift={(-2.5,0)}]
+
+% ---- root ----
+\node[draw,ellipse,minimum width=4.2cm,minimum height=2.2cm] (root) at (0,4.6) {};
+
+% points inside root (labels bigger, with global swaps applied)
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_5$}] at (-1.3,4.8) {}; % was x1
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_3$}] at (0,4) {};      % was x2
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_2$}] at (0.3,5) {};     % was x3
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_4$}] at (1.2,5.2) {};
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_7$}] at (-0.2,4.8) {};  % was x5
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_6$}] at (0.9,4.1) {};
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_1$}] at (-1.0,4.2) {};  % was x7
+
+% ---- level 1 children ----
+\node[draw,ellipse,minimum width=2.8cm,minimum height=1.8cm, below left=1.8cm and 1.4cm of root] (L1) {};
+\node[draw,ellipse,minimum width=2.6cm,minimum height=1.8cm, below right=1.8cm and 1.4cm of root] (R1) {};
+\draw (root) -- (L1);
+\draw (root) -- (R1);
+
+% points inside L1
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_5$}] at ($(L1)+(-0.8,0.1)$) {};  % was x1
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_3$}] at ($(L1)+(-0.3,-0.4)$) {}; % was x2
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_2$}] at ($(L1)+(0.4,0.2)$) {};   % was x3
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_4$}] at ($(L1)+(0.9,-0.2)$) {};
+
+% points inside R1
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_7$}] at ($(R1)+(-0.6,0.2)$) {};  % was x5
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_6$}] at ($(R1)+(0.3,-0.3)$) {};
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_1$}] at ($(R1)+(0.7,0.2)$) {};   % was x7
+
+% ---- level 2 children of L1 ----
+\node[draw,ellipse,minimum width=2.0cm,minimum height=1.4cm, below left=1.8cm and 0.7cm of L1] (L1a) {};
+\node[draw,ellipse,minimum width=2.0cm,minimum height=1.4cm, below right=1.8cm and 0.7cm of L1] (L1b) {};
+\draw (L1) -- (L1a);
+\draw (L1) -- (L1b);
+
+% points inside L1a
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_5$}] at ($(L1a)+(-0.5,-0.2)$) {}; % was x1
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_3$}] at ($(L1a)+(0.5,0.2)$) {};   % was x2
+
+% points inside L1b
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_2$}] at ($(L1b)+(-0.4,-0.3)$) {};  % was x3
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_4$}] at ($(L1b)+(0.4,0.1)$) {};
+
+% ---- level 2 children of R1 ----
+\node[draw,ellipse,minimum width=1.8cm,minimum height=1.2cm, below left=1.8cm and 0.7cm of R1] (R1a) {};
+\node[draw,ellipse,minimum width=2.0cm,minimum height=1.4cm, below right=1.8cm and 0.7cm of R1] (R1b) {};
+\draw (R1) -- (R1a);
+\draw (R1) -- (R1b);
+
+% points inside R1a
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_7$}] at ($(R1a)+(0,-0.1)$) {}; % was x5
+
+% points inside R1b
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,above]$x_6$}] at ($(R1b)+(-0.4,0)$) {};
+\node[circle,fill,inner sep=1.5pt,label={[font=\large,below]$x_1$}] at ($(R1b)+(0.5,-0.2)$) {}; % was x7
+
+% ---- labels below leaves (aligned in one row) ----
+\node[font=\large] at ($(L1a)+(0,-1.2)$) {$\phi(x)=0$};
+\node[font=\large] at ($(L1b)+(0,-1.2)$) {$\phi(x)=1$};
+\node[font=\large] at ($(R1a)+(0,-1.2)$) {$\phi(x)=2$};
+\node[font=\large] at ($(R1b)+(0,-1.2)$) {$\phi(x)=3$};
+
+\end{scope}
+
+% ---- extra triangles (stay where they are) ----
+\node[draw,regular polygon,regular polygon sides=3,minimum size=2cm] (Tleft)   at ($(-7.5,4.6)$) {};
+\node[draw,regular polygon,regular polygon sides=3,minimum size=2cm] (Tright1) at ($(2.5,4.6)$) {};
+\node[draw,regular polygon,regular polygon sides=3,minimum size=2cm] (Tright2) at ($(5,4.6)$) {};
+
+% ---- labels above them ----
+\node[font=\Large] at (-7.5,6.2) {00};
+\node[font=\Large] at (-2.5,6.2) {01};
+\node[font=\Large] at (2.5,6.2)  {10};
+\node[font=\Large] at (5,6.2)   {11};
+
+\end{tikzpicture}
+\begin{itemize}[<2->]
+    \item $\log n + O(1)$ stages, each halves collisions of $h$ in $O(n\log n)$ time $\;\Rightarrow\;$~$O(n\log^2n)$ time with at most $n$ collisions (algorithm \texttt{ruz\_1}).
+\end{itemize}
+\end{frame}
+
+
+
+
+\begin{frame}{Ru\v{z}i\'{c}'s Construction: Faster Version}
+\begin{itemize}[<+->]
+    \item Process \emph{groups of bits} at once instead of individual bits.
+    \item Avoid building full trees: stop when key sets become small (low collision impact).
+    \item Achieves $O(n \log\log n)$ construction time with $O(n \log^2 n)$ collisions (algorithm \texttt{ruz\_2}).
+    
+\end{itemize}
+\end{frame}
+
+% 8. IMPLEMENTATION
+\section{Implementation}
+\begin{frame}{Implementation Overview (C++)}
+  \begin{itemize}[<+->]
+    \item Language: C++; no use of complex data structures besides \texttt{std::vector}.
+    \item Code could be further optimized.
+  \end{itemize}
+
+  \vspace{1em}
+  \begin{block}<3->{Repository}
+    \small \texttt{https://github.com/phanczar3/deterministic\_hashing}
+  \end{block}
+
+  \vspace{1em}
+  \centering
+  \textbf{\only<4->{Implementation Demonstration}}
+\end{frame}
+
+
+% 9. TEST SETUP
+\section{Evaluation}
+\begin{frame}{Test Setup}
+  \begin{itemize}[<+->]
+    \item Random datasets with many keys sharing the same suffix (least significant bits).
+    \item Special dataset \texttt{correctness\_small}: no universe reduction, checks Ru\v{z}i\'{c}'s collision bounds.
+    \item Benchmarks run on Apple M1 (16GB RAM).
+  \end{itemize}
+\end{frame}
+
+% 10. COLLISIONS
+\begin{frame}{Empirical Results: Collisions}
+  \includegraphics[width=\linewidth]{collisions.png}
+\end{frame}
+
+% 11. TIMINGS
+\begin{frame}{Empirical Results: Timings}
+  \centering
+  \resizebox{0.8\linewidth}{!}{
+    \begin{tabular}{@{} rrrrrr @{}}
+      \toprule
+      Test case         & dd\_rand & dd\_derand & ruz\_1 & ruz\_2  \\ 
+      \midrule
+      \texttt{10\_b0.in} & 0.001    & 0.001      & 0.003  & 0.006   \\
+      \texttt{11\_b0.in} & 0.001    & 0.003      & 0.003  & 0.011   \\
+      \texttt{12\_b0.in} & 0.003    & 0.005      & 0.008  & 0.023   \\
+      \texttt{13\_b0.in} & 0.006    & 0.011      & 0.017  & 0.067   \\
+      \texttt{14\_b0.in} & 0.012    & 0.026      & 0.031  & 0.174   \\
+      \texttt{15\_b0.in} & 0.027    & 0.059      & 0.051  & 0.175   \\
+      \texttt{16\_b0.in} & 0.058    & 0.135      & 0.157  & 0.386   \\
+      \texttt{17\_b0.in} & 0.126    & 0.324      & 0.358  & 1.422   \\
+      \texttt{18\_b0.in} & 0.264    & 0.768      & 0.659  & 2.125   \\
+      \texttt{19\_b0.in} & 0.550    & 1.764      & 1.627  & \textbf{16.355}  \\
+      \texttt{20\_b0.in} & 1.123    & 4.216      & 4.210  & \textbf{44.110}  \\
+      \bottomrule
+    \end{tabular}%
+  }
+
+  \vspace{0.5em}
+  \scriptsize Average timing measurements (in seconds) for all algorithms across test cases from \texttt{performance} dataset
+\end{frame}
+
+% 12. CONCLUSION
+\section{Conclusion}
+\begin{frame}{Conclusion}
+  \begin{itemize}[<+->]
+    \item Presented two static dictionary algorithms.  
+    \item Fully implemented one algorithm in C++, and partially implemented the other.
+  \end{itemize}
+  
+  \vspace{2em}
+  \centering
+  \Large \textbf{\uncover<+->{Thank you!}} \\[0.5em]
+  \normalsize \uncover<+->{Questions?}
+\end{frame}
+
+
+\end{document}

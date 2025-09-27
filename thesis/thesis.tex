@@ -1,0 +1,497 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{setspace}
+\usepackage{graphicx}
+\usepackage{amssymb}
+\usepackage{lmodern}
+\usepackage{titling}
+\usepackage{titlesec}
+\usepackage{ragged2e}
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{mathrsfs}
+\usepackage{threeparttable}
+\usepackage{amsthm}
+\usepackage{comment}
+\usepackage{amsfonts}
+\usepackage{hyperref}
+\usepackage{placeins}
+\newtheorem{lemma}{Lemma}
+\newtheorem{invariant}{Invariant}
+\newtheorem{fact}{Fact}
+\bibliographystyle{plain}
+\begin{document}
+
+\begin{titlepage}
+\begin{center}
+
+\vspace*{2.5cm}
+
+% Title
+{\LARGE\bfseries Deterministic Hashing\par}
+\vspace{2.5cm}
+
+% Author
+{\large Piotr Hanczar\par}
+\vspace{1.5cm}
+
+% Thesis type and supervisor
+{\normalsize Praca licencjacka\par}
+\vspace{0.3cm}
+{\normalsize \textbf{Promotor:} dr Paweł Gawrychowski\par}
+
+\vfill
+
+% University and department info
+{\normalsize Uniwersytet Wrocławski\par}
+\vspace{0.2cm}
+{\normalsize Wydział Matematyki i Informatyki\par}
+\vspace{0.2cm}
+{\normalsize Instytut Informatyki\par}
+
+\vspace{1cm}
+
+% Date
+{\large 1 września 2025}
+
+\end{center}
+\end{titlepage}
+
+\begin{center} 
+\vspace*{\fill}
+\textbf{Abstract}\\[0.5cm]
+    
+\begin{minipage}{0.85\textwidth}
+\justifying{
+This thesis presents the implementation of two of the fastest known algorithms for constructing deterministic static dictionaries that achieve optimal space usage and constant-time lookups in a restricted yet practical setting. Both methods have been previously introduced in the literature. The motivation behind this work lies in the fact that dictionaries are fundamental to efficient data retrieval, enabling fast and reliable membership queries in space-constrained environments. Achieving such performance without relying on randomness is highly desirable. While the first algorithm is fully implemented and thoroughly discussed, the second is only partially described and implemented, due to its greater complexity. Nonetheless, we provide clear explanations of the core ideas and implementation strategies, aiming to make the essential aspects of both techniques more accessible.
+}
+\end{minipage} 
+
+
+
+\vspace*{\fill}
+
+\end{center}
+
+\newpage
+
+\section{Introduction}
+
+\subsection{Problem and Related Papers}
+
+The dictionary problem is a fundamental task in computer science: given a universe $U$, the goal is to maintain a set $S \subseteq U$ while supporting operations such as membership queries, insertions, and deletions. In the case of \emph{static dictionaries}, the set $S$ is fixed in advance and remains unchanged over time. Then the goal is to optimize query performance and minimize space usage. Throughout this work, we denote by $n$ the size of the set $S$.
+
+In this work, we consider the problem in the word RAM model. This model assumes a machine with a word size of $w$ bits and a standard instruction set, closely resembling the primitive operations available in the C programming language (such as addition, bitwise operations, and multiplication). Each instruction is executed in constant time. An assumption in this model is that $U = \{0, 1\}^w$. In other words, each element of the universe fits into a single word. In this work, we additionally assume that $|U|=n^{O(1)}$. In many practical applications this holds true. For example, when storing and accessing edges in a graph, the universe has a quadratic size in the number of nodes. It is worth noting, however, that the algorithms described in the papers we discuss are formulated in more general settings, where the universe size need not be polynomial and alternative computational models are also considered.
+
+In this paper, I describe two algorithms for the static dictionary problem and provide their C++ implementations. The second algorithm, however, is only partially presented and implemented. Both of them, in essence, construct a function~\mbox{$h : U \to \{0,1\}^{\log n + O(1)}$} that can be evaluated in constant time, uses $O(n)$ space, and is 1-1 on $S$. The first approach, known as the double displacement scheme, was originally introduced by Tarjan and Yao~\cite{tarjan1979sparse}. For universes of polynomial sizes, their construction runs in~$O(n^2)$. A more efficient construction with time complexity~$O(n \log n)$ was later proposed by Pagh~\cite{pagh2000faster}, and we explain it in detail in section~2. In section~3, we provide a partial implementation of an even faster solution by Ru\v{z}i\'{c}~\cite{ruzic2008efficient}, which achieves construction time of $O(n \log\log n)$ in our setting and currently stands as the fastest known algorithm for this problem. The analysis and implementation is partial because we skip the part that efficiently handles small key sets of size $\log^{O(1)} n$. There are known data structures that can solve this subproblem, such as a generalization of Fusion trees by Fredman and Willard~\cite{fredman1993fusion}, or combinations of deterministic signature methods by Ru\v{z}i\'{c}~\cite{ruzic2009signatures} with packed B-trees~\cite{andersson1995sublogarithmic}. However, these are not covered in this work.
+
+\subsection{Notation}
+
+For the purposes of this paper, we denote the set of keys by $S$, its size by $n = |S|$, and the universe of possible keys by $U$. By $N$ we will denote the smallest power of two greater than or equal to $n$. When we refer to collisions of a function $h$, we mean the quantity $|{(x, y) \in S \times S \mid x \neq y \land h(x) = h(y)}|$ --- that is, the number of distinct unordered pairs in $S$ that map to the same value under $h$. We define the function $\mathsf{coll}(X, Y)$ to denote the number of collisions between two multisets $X$ and $Y$. For a multiset $X$ and a value $v$, we use the notation $X \oplus v$ to represent the multiset obtained by applying the bitwise XOR operation between each element of $X$ and $v$.
+
+
+\subsection{Size of the Universe}
+
+\emph{Universe reduction} is a technique that simplifies the problem by reducing it to the case where the universe size is relatively small. We will show that it is sufficient to assume that $|U| \leq N^2$. 
+
+Suppose we have access to a black box function that can efficiently map any collection of $n$ bit strings of length $2\log N$ to $n$ distinct bit strings of length $\log N$. To handle bit strings longer than $2\log N$, we first extract their $2\log N$-bit prefixes and apply the black box to obtain a compressed representation. We then form a new set of $n$ keys by replacing the original prefixes in each key with the corresponding compressed ones. This effectively reduces the length of each key by $\log N$.
+
+We repeat this process iteratively until the key length becomes at most $2\log N$, at which point the black box can be applied directly one final time. Since the universe is of polynomial size, the number of reduction steps remains constant. In the end, we obtain a reduction from the general case to the simplified one, at the cost of storing a constant-length sequence of dictionaries. To hash a key, we must remember this sequence and apply each dictionary iteratively to successive prefixes of the key.
+
+For Ru\v{z}i\'{c}'s construction, we will require that $|U| \leq 2^{\lceil 2\log N - 2\log\log N \rceil}$, which is a slightly stronger condition than the assumption $|U| \leq N^2$. However, the previously outlined universe reduction argument still applies in this setting.
+ 
+\section{Double Displacement}
+
+In this section, we present the double displacement scheme, originally introduced by Tarjan and Yao~\cite{tarjan1979sparse}. The two versions we describe here — randomized and derandomized — were both developed by Pagh~\cite{pagh2000faster}.
+
+\subsection{Algorithm Overview}
+
+We begin with a function $\phi: U \to \{0,1\}^r$ for some $r=\log N + O(1)$ that may produce collisions on $S$. Our goal is to modify this function to eliminate the collisions. To do so, we rely on another function $\psi: U \to \{0,1\}^r$ such that the pair $(\phi, \psi)$ is 1-1 on $S$.
+
+The modification process proceeds by hashing all keys with $\phi$, identifying the groups of keys with the highest collision counts, and then using $\psi$ together with newly computed displacement values to reduce the number of collisions. Achieving a mapping without any collisions requires only two such modification steps, which is why the algorithm is called the double displacement procedure.
+
+More formally the displacing procedure is described by the following Lemma.
+% The algorithm is based on the following lemma. 
+
+\begin{lemma}
+Let $r\geq\log n + 1$, $\phi:U\to \left\{0,1\right\}^r$, $\psi:U\to \left\{0,1\right\}^r$ be functions such that $(\phi,\psi)$ is 1-1 on $S$ and $\phi$ has $q$ collisions. Then, there exists an array $(a_i)$ of $r$-bit elements for $i\in\left\{0,1\right\}^r$ such that if we define a new function 
+\[
+\psi'(x)=\psi(x)\oplus a_{\phi(x)}
+\]
+then $(\psi',\phi)$ is 1-1 on $S$ and $\psi'$ has at most $\min\left\{ n, \lfloor 2^{3-r}q\rfloor n\right\}$ collisions. Such values can be computed deterministically in $O(n\log n)$ time and $O(n)$ space.
+\end{lemma}
+
+In subsection 2.2, we introduce a randomized algorithm running in expected time $O(n)$ and space $O(n)$ for finding $(a_i)$ from Lemma 1, along with a proof of the collision bounds.
+
+In subsection 2.3, we provide the derandomized version of the algorithm, resulting in a deterministic version that runs in time $O(n\log n)$ and space $O(n)$.
+
+Lastly, we show how to use the lemma to construct the function mapping $S$ injectively to $\left\{0,1\right\}^r$. Assume that $|U|\leq N^2$. Let $r = \lfloor\log n + 4\rfloor$ and let $\phi$, $\psi$ be the projections onto the first and last $r$ bits of the binary representation of keys. Due to the size of the universe $(\phi,\psi)$ is 1-1 on $S$. Applying the lemma to $(\phi,\psi)$ we obtain a new function $\psi'$ such that the pair $(\psi', \phi)$ remains 1-1 on $S$ and $\psi'$ has at most $n$ collisions. We then apply the lemma second time to $(\psi',\phi)$ resulting in a $(\phi',\psi')$. Given that $r = \lfloor\log n + 4\rfloor$, we have $\lfloor 2^{3-r}n\rfloor=0$ and so $\phi'$ is the desired function. 
+
+\subsection{Randomized Version}
+
+Let $\phi$, $\psi$, and $r$ be defined as in the Lemma 1. We can interpret $\phi$ as a function that assigns each key to one of $2^r$ buckets. Let $S_i$ denote the set of keys that land in the $i$-th bucket, and let $S_{<i}$ be the union of all earlier buckets (i.e., $S_0 \cup S_1 \cup \dots \cup S_{i-1}$).
+
+For each bucket $i$, the procedure redistributes the keys it contains into new buckets using the function $\psi$ and a value $a_i$ specific to the $i$-th bucket.
+
+The algorithm begins by computing the array of key pairs $(\phi(x), \psi(x))$ and sorting it by the first coordinate (i.e., bucket index). We also compute a permutation of the buckets such that their sizes are in non-increasing order. From this point forward, we assume that $|S_i| \ge |S_{i+1}|$ for all $i$.
+
+Our procedure determines $(a_i)$ for buckets in order from $i = 0$ to $2^r - 1$.
+
+We maintain an array $(m_i)$, representing the size of the new $i$-th bucket. When processing the $i$-th bucket, we consider choosing a random value $a_i$. For such a random choice, the expected number of collisions with the previously processed buckets is $\frac{|S_i||S_{<i}|}{2^r}$. The algorithm chooses $a_i$ such that:
+\[
+    \sum_{x\in S_i}{m_{x\oplus a_i}\leq \lfloor 2\frac{|S_i||S_{<i}|}{2^r}\rfloor}
+\]
+The sum on the left counts how many new collisions the choice of $a_i$ will cause between the keys in $S_i$ and those in $S_{<i}$.
+
+By Markov's inequality, the probability that the number of collisions exceeds twice the expected value is at most $1/2$. Therefore, the expected number of attempts before finding a suitable $a_i$ is at most 2. Each attempt takes $O(|S_i|)$ time to evaluate, so the expected total time over all buckets is linear in the number of keys.
+
+It remains to show that the new function $\psi'$ has at most $\min\left\{ n, \lfloor 2^{3-r}q\rfloor n\right\}$ (recall that $q$ denotes the number of collisions of the function $\phi$). Let $j_*$ be the largest index such that $|S_{j_*}|\geq 2$. Then the number of collisions of $\psi'$ can be upper bounded by:
+\begin{align*}
+\sum_{j=0}^{j_*} \left\lfloor 2^{1 - r} |S_j| \sum_{i=0}^{j - 1} |S_i| \right\rfloor
+&\leq \sum_{j=0}^{j_*} \left\lfloor 2^{1 - r} |S_j| \cdot n \right\rfloor \\
+&\leq \sum_{j=0}^{j_*} \left\lfloor |S_j| \right\rfloor = n
+\end{align*}
+But also by:
+\begin{align*}
+\sum_{j=0}^{j_*} \left\lfloor 2^{1 - r} |S_j| \sum_{i=0}^{j-1} |S_i| \right\rfloor
+&\leq \sum_{j=0}^{j_*} \left\lfloor 2^{1 - r} \sum_{i=0}^{j-1} |S_i|^2 \right\rfloor \\
+&\leq \sum_{j=0}^{j_*} \left\lfloor 2^{3 - r} \sum_{i=0}^{j-1} \binom{|S_i|}{2} \right\rfloor \\
+&\leq \sum_{j=0}^{j_*} \left\lfloor 2^{3 - r} q \right\rfloor \\
+&\leq \left\lfloor 2^{3 - r} q \right\rfloor \cdot n
+\end{align*}
+\subsection{Derandomized Version}
+
+In this subsection, we present a derandomization of the algorithm from the previous subsection using the Method of Conditional Expectations.
+
+We begin by restating the problem that was previously solved using randomization. We are given an array $(m_i)$ indexed by $i \in \left\{0,1\right\}^r$, and a subset $X \subseteq \left\{0,1\right\}^r$. Our goal is to find an $r$-bit sequence $a \in \left\{0,1\right\}^r$ such that
+\[
+\sum_{x\in X} m_{x\oplus a}\leq\left( \sum_{v\in\left\{0,1\right\}^r} m_v\right) \frac{|X|}{2^r}
+\]
+Let $\pi_k(v)$ denote the $k$-bit prefix of $v \in \left\{0,1\right\}^r$. We construct a sequence $a_0, a_1, \dots a_r$ where $a_k$ is a $k$-bit sequence, such that for each $k$,
+
+\[
+\mathbb{E} \left[ \, \sum_{x\in X}{m_{x\oplus a}} \,\middle|\, \pi_k(a) = a_k\right] \leq \left( \sum_{v\in\left\{0,1\right\}^r}{m_v}\right) \frac{|X|}{2^r}
+\]
+
+Then $a_r$ will be our desired value. The inequality holds for an empty prefix.
+To construct $a_{k+1}$ from $a_k$, we observe the following:
+\[
+\mathbb{E}\left[ \, \sum_{x\in X}{m_{x\oplus a}} \,\middle|\, \pi_k(a) = a_k\right] = 
+\frac{1}{2} \mathbb{E}\left[\,\sum_{x\in X}{m_{x\oplus a}} \,\middle|\, \pi_{k+1}(a) = a_k0\right] +
+\frac{1}{2} \mathbb{E}\left[\,\sum_{x\in X}{m_{x\oplus a}} \,\middle|\, \pi_{k+1}(a) = a_k1\right]
+\]
+
+Therefore, by choosing the prefix with the smaller expected value, the inequality is preserved. It remains to efficiently compute these expected values. For a fixed $k$-bit prefix $b$, we have:
+\[
+\mathbb{E}\left[\,\sum_{x\in X}{m_{x\oplus a}} \,\middle|\, \pi_k(a) = b\right] = 
+\sum_{x\in X}{\mathbb{E}\left[ m_{x\oplus a} \,\middle|\, \pi_k(a) = b\right]} = 
+\sum_{x\in X}{2^{k-r}\left(\sum_{\substack{v\in\left\{0,1\right\}^r \\ \pi_k(v)=\pi_k(x)\oplus b}}{m_v}\right)}
+\]
+
+To quickly compute $\sum_v{m_v}$ for $v$ with a fixed prefix we will maintain a segment tree over the array $(m_i)$. Formally, this data structure is represented by an array $(t_i)$ of length $2^{r+1}$, where $t_i = m_{i-2^r}$ for $2^r \leq i < 2^{r+1}$ and $t_i = t_{2i} + t_{2i + 1}$ for $0<i<2^r$. This tree supports efficient updates: modifying a single $m_i$ takes $O(r)$ time. To compute $\sum_v m_v$ over all $v$ with a fixed prefix, we simply check a value of a specific node of the tree, which can be done in $O(1)$ time. 
+
+Using this, we can compute the value of $a$ deterministically in $O(|X|r)$ time. Performing $O(|X|)$ updates after determining $a$ also takes $O(|X|r)$ time. Hence, the total runtime of the algorithm is $O(nr) = O(n \log n)$.
+
+
+\section{Ru\v{z}i\'{c}'s Construction}
+
+
+\subsection{Algorithm Overview}
+Suppose that $|U| \leq 2^{\lceil 2\log N -2\log\log N\rceil }$. Let $\Psi =\log N$, $\Phi = \lceil\log N - 2\log\log N\rceil$ and $\phi:U\to \left\{0,1\right\}^\Phi$, $\psi:U\to \left\{0,1\right\}^\Psi$ be functions such that $(\phi,\psi)$ is 1-1 on $S$. Of course, $\phi$ and $\psi$ are easy to find, as they can simply be taken as projections onto the first $\Phi$ bits and the last $\Psi$ bits of the binary representation of keys.
+
+Ru\v{z}i\'{c}'s construction is based on finding an array $(a_r)$ of $\Psi$-bit elements indexed by $r\in \left\{ 0,1\right\}^\Phi$ for a hashing function of type:
+\[
+h(x) = \psi(x) \oplus a_{\phi(x)}
+\]
+
+In subsection 3.2, we describe an algorithm for computing $(a_r)$ that runs in $O(n \log^2 n)$ time and ensures that the hash function $h$ has no more than $n$ collisions.
+
+In subsection 3.3, we present a high-level overview of a modification to this algorithm, which reduces the construction time to $O(n \log \log n)$ and results in $h$ having no more than $3\Phi^2n$ collisions.
+
+Lastly, let us consider how to solve the static dictionary problem using the algorithm from subsection 3.3. We begin by applying the algorithm to construct a hash function~$h$. The next step is to handle the buckets of keys --- that is, groups of elements that are mapped to the same value under $h$. We classify a bucket as small if it contains at most $\Phi^3\Psi$ elements; otherwise, it is large. Small sets are of size $\log^{O(1)}n$ and we omit the techniques to handle those sets as mentioned in subsection 1.1. Let $S' \subseteq S$ denote the elements across all remaining large buckets. The $|S'|$ can be bounded by $O(\frac{n}{\Phi\Psi})$. Thus, building an efficient static dictionary for it becomes easier --- we can afford to spend $O(|S'|\Phi\Psi)$ time. For example, applying the double displacement algorithm discussed in the previous section yields a construction time and space complexity of $o(n)$.
+
+It is worth noting that, even without an efficient treatment of small buckets, one can still design a collision-free algorithm with evaluation time $O(\log\log n)$. Keys hashing to large buckets are handled as before. For each small bucket, we maintain a list of all keys $x$ such that $h(x) = v$, sorted by $x$, and assign to each key a distinct value in the codomain not taken by any other key.
+
+To evaluate the hash of a key $x$ mapping to a small bucket, we simply look up the list corresponding to $h(x)$, perform a binary search to locate $x$ within this list, and return the stored codomain value assigned to it. Since each such list has length $O(\log^4 n)$, the binary search takes $O(\log\log n)$ time. Thus, our hashing function is now collision-free with query time $O(\log\log n)$. This approach, however, was not implemented in the present work.
+
+
+\subsection{Slower Construction with Better Collision Bound}
+\subsubsection{\texorpdfstring{$T(v,j,k)$}{T(v,j,k)} Definition and Collision Bound}
+First the array $(a_r)$ is initialized to zeroes. We index the bit positions from $0$ to \mbox{$\Psi - 1$}, starting from the highest-order bit. In the $i$-th stage of the algorithm (with stages numbered from $0$), the algorithm determines the value of the $i$-th bit of all $a_r$ simultaneously. Each stage performs the same procedure, depending only on the bit position $i$. Let us now fix the stage of the algorithm to some $i$. The first $i$ highest-order bits of all $a_r$ are already determined. As a result, the values $ \lfloor h(x) / 2^{\Psi - i}\rfloor$ are known for all keys $x$, and the bits determined in later stages will no longer affect them. 
+
+Let us define sets called $T(v,j,k)$ for $v\in\left\{ 0,1\right\}^{i}$, $0\leq j\leq\Phi$, $0\leq k<2^{\Phi -j}$ as:
+\[
+T(v,j,k)=\{x\in S \,\mid\, \lfloor h(x) / 2^{\Psi - i}\rfloor =v,\,
+k2^j\leq\phi(x)<(k+1)2^j\}
+\]
+
+\noindent The value $v$ represents the prefix of $h(x)$ that has already been fixed and will not change. For any $v$, the subset relation among the nonempty sets $T(v,j,k)$ forms a binary tree. Each node in this tree is identified by a pair $(j,k)$. The root node, labeled $(\Phi, 0)$, contains all keys for which the value of $h(x)$ starts with the prefix $v$. Every key appears in exactly one set $T(v,j,k)$ at each level of the tree. A set $T(v,j,k)$ is called a leaf set if $j = 0$ and the set is nonempty. Let us denote the collection of all leaf sets in the tree rooted at $T(v,\Phi,0)$ by $\{S_{vl}\}_{v,l}$, where $l$ indexes the leaves. This collection $S_{vl}$ forms a partition of $S$, so to analyze collisions, we focus on the sets in $S_{vl}$.
+
+Collisions can occur only between keys within the same tree, but not between keys in the same leaf set. This is because each leaf set has $j = 0$. So all elements in the same leaf set share the same $\phi(x)$ value. As a result, the mapping $x\to a_{\phi(x)}\oplus\psi(x)$ is 1-1 on $S$ as $(\phi,\psi)$ is 1-1 on $S$.
+Thus, the number of collisions of $h$ can be upper bounded by: 
+\begin{equation*}
+\sum_v{\sum_{l_1<l_2}|S_{vl_1}|\cdot |S_{vl_2}|}\tag{1}
+\end{equation*}
+
+At stage $i$, our objective is to determine the $i$-th bit of all $a_r$ in such a way that the number of collisions in the hash function $h$ does not exceed half of~(1). 
+
+In the subsection 3.2.3, we describe an algorithm that, in each stage, determines the corresponding bits of each $a_r$ in $O(n\Phi)$ time. Consequently, the total running time of the algorithm is $O(n\Phi\Psi) = O(n\log^2 n)$. Moreover, the number of collisions under the hash function $h$ will be bounded by $n$. This holds because, in each of the $\Psi$ stages, the number of collisions is reduced by at least half.
+
+\subsubsection{Sum Reformulation}
+
+There is a more convenient way to analyze the upper bound from~\mbox{(1)}, using the following identity:
+\[
+    \sum_v{\sum_{l_1<l_2}|S_{vl_1}|\cdot |S_{vl_2}|} = \sum_v\sum_{j = 0}^{\Phi - 1}\, \sum_{k = 0}^{2^{\Phi-j-1} - 1}{|T(v,j,2k)| \cdot |T(v,j,2k+1)|}
+\]
+The right-hand side sums over all pairs of sibling nodes (i.e., nodes that share a direct parent) and accumulates the product of the sizes of their corresponding sets.
+
+To prove the identity, fix a particular value of $v$. Consider any pair of elements in the leaf sets that contribute to the sum on the left-hand side. This pair appears exactly once on the right-hand side --- namely, in the term corresponding to the sets $T(v, j, 2k)$ and $T(v, j, 2k+1)$, where $T(v, j + 1, k)$ is the set corresponding to the lowest common ancestor of the two leaf sets. Hence, every pair of elements from distinct leaf sets is accounted for uniquely in the right-hand sum. Conversely, if a pair of elements appears in the right-hand sum, then it must come from some pair of leaf sets - so the same pair is also included in the left-hand sum.
+
+\subsubsection{Determining Bits of \texorpdfstring{$a_r$}{ar}}
+
+Throughout the algorithm, we use multiset variables $X(v, j, k)$, each associated with the keys in the set $T(v, j, k)$. For a given set $T(v, j, k)$, the multiset $X(v, j, k)$ consists of $0$s and $1$s: it contains one $0$ for each key in $T(v, j, k)$ whose $i$-th bit is $0$, and one $1$ for each key whose $i$-th bit is $1$.
+
+The algorithm processes the forest of sets $T(v,j,k)$ level by level. It begins by computing $X(v,j,k)$ for all the leaf sets. Then, starting from the bottom level $j = 0$, it proceeds upward to level $j = \Phi - 1$. At each level $j$, for every index $k$ such that $0 \leq k < 2^{\Phi - j - 1}$, the algorithm selects a bit $b_k \in \{0, 1\}$ such that the following inequality is satisfied:
+\[
+    \sum_v{\mathsf{coll}(X(v,j,2k),X(v,j,2k+1)\oplus b_k)} 
+    \leq \frac{1}{2}\sum_v{|T(v,j,2k)| \cdot |T(v,j,2k+1)|}
+\]
+Then, for each $v$ and $k$, we set $X(v,j+1,k) = X(v,j,2k) \cup (X(v,j,2k+1)\oplus b_k)$
+and we update values $a_r$ by setting $a_r = a_r\oplus 0^ib_k0^{\Psi-i - 1}$ for all $r$, $(2k+1)2^j\leq r<(2k+2)2^j$. This reflects the change we applied to the keys in the right child node and ensures that the corresponding values $a_r$ remain consistent. After this step, every multiset $X(v, j+1, k)$ contains $0$s and $1$s corresponding to the keys in the set $T(v, j+1, k)$ --- with the array modifications taken into account. Because modifications to $a_r$ on higher levels always operate on ranges that either include any both sibling nodes from previous levels or exclude them both, the bounds on collisions established on earliers levels remain valid. Since the inequality condition is satisfied at each level, the upper bound on the number of collisions in the hash function $h$ is halved.
+
+We now describe the implementation in more detail. Each multiset will be represented as a pair of integers: the number of 0s and the number of 1s. We will store all multisets $X(v, j, k)$ as a list of such pairs, sorted first by $k$, then by $v$. The algorithm starts by sorting the keys according to the values $(\lfloor h(x)/2^{\Psi-i}\rfloor, \phi(x))$. Based on this sorted list, we compute the initial multisets corresponding to the leaf sets, i.e., for level $j = 0$. The main computation proceeds in an outer loop that iterates over $j = 0$ to $\Phi - 1$.  
+
+In the iteration for $j = \bar{j}$, we begin with the list of multisets $X(v, \bar{j}, k)$ that resulted from merging $X(v, \bar{j}-1, 2k)$ and $X(v, \bar{j}-1, 2k+1)$ in the previous step. Now the multisets $X(v, \bar{j}, 2k)$ and $X(v, \bar{j}, 2k+1)$ (for all $v$) are stored in a contiguous segment of the list. This allows us to compute:
+\[
+    \sum_v{\mathsf{coll}(X(v,\bar{j},2k),X(v,\bar{j},2k+1))} \quad \text{and} \quad \sum_v{\mathsf{coll}(X(v,\bar{j},2k),X(v,\bar{j},2k+1)\oplus 1)}
+\]
+
+Since these values sum up to $\sum_v |T(v, \bar{j}, 2k)| \cdot |T(v, \bar{j}, 2k+1)|$, choosing the smaller of the two ensures that the inequality condition described earlier is satisfied. This is how we determine the bit $b_k$. Once all bits $b_k$ have been selected, we construct the new list of multisets $X(v, \bar{j} + 1, k)$ and discard the previous one to free up memory. We also update the values of $a_r$ accordingly.
+
+Iterating over the lists and selecting the appropriate bits requires only a constant number of operations per nonempty multiset $X(v, j, k)$. Furthermore, each value $a_r$ is updated at most $\Phi$ times throughout the algorithm. Therefore, the overall running time is $O(n\Phi)$.
+
+\subsection{Faster Construction with Weaker Collision Bound} 
+
+There are two main factors contributing to the time complexity of the procedure outlined in the previous subsections: the number of stages and the level of precision with which the keys are handled. To improve efficiency, we reduce the number of stages by processing groups of bits rather than individual bits. Furthermore, instead of continuing the analysis of keys down to the leaves of the tree, we stop once the sets corresponding to a given vertex become sufficiently small. With these modifications, Ru\v{z}i\'{c}'s method will achieve construction time of $O(n \log\log n)$, at the cost of relaxing the collision bound to $3\Phi^2n$.
+
+\subsubsection{Modified \texorpdfstring{$T(v,j,k)$}{T(v,j,k)} and new collision estimates}
+
+Define $i_*=\lfloor \log\Psi-\log\log\Phi-1\rfloor$, and let $(p_i)$ be a sequence such that 
+\begin{align*}
+p_0 &=0, \\
+p_i &=\lfloor(1-2^{-i})\Psi\rfloor-i\lfloor\log\Phi\rfloor, 
+&&\text{for } 0<i\leq i_* \\
+p_i &=p_{i-1}+\lfloor\log\Phi\rfloor,
+&&\text{for } i_*<i\leq2i_*+2
+\end{align*}
+
+In the $i$-th stage (with stages indexed from $0$), we determine the bits at positions $[p_i, p_{i+1})$. Observe that during the first $i_*$ stages, the number of bits selected in each stage decreases approximately by a factor of two. Then, the number of bits per stage remains constant and small. Note that the total number of stages is now $O(\log \Psi)$.
+
+Let us define $\eta_i = 2^{p_{i+1} - p_i + \lfloor \log \Phi \rfloor}$ --- a value indicating whether a vertex should remain unchanged or be further split. We now define the sets $T(v, j, k)$ for $v \in \{0,1\}^{p_i}$, $0 \leq j \leq \Phi$, and $0 \leq k < 2^{\Phi - j}$ as follows:
+\begin{itemize}
+\item For any $v\in\left\{ 0,1\right\}^{p_i}$, $T(v, \Phi,0)= \{x\in S \mid  \left\lfloor h(x)/2^{\Psi - p_i} \right\rfloor = v\}$.
+\item For $j<\Phi$, if |$T(v,j+1,\lfloor \frac{k}{2}\rfloor)| < \eta_i$ then $T(v,j,k)=\emptyset$.
+\item For $j<\Phi$, if $|T(v,j+1,\lfloor \frac{k}{2}\rfloor)| \geq \eta_i $ then 
+\begin{align*}
+    T(v,j,k) = \left\{x\in T(v,\Phi,0) \mid k2^j\leq\phi(x)<(k+1)2^j\right\}.
+\end{align*}
+\end{itemize}
+
+\noindent Let us consider some fixed $v$. The root node labeled $(\Phi,0)$ contains all keys whose value of $h(x)$ begins with the prefix $v$. If a node $(j,k)$ has at least $\eta_i$ keys and $j > 0$, then every key in that node will also appear in one of the child nodes labeled $(j-1,2k)$, $(j-1,2k+1)$ according to their $\phi(x)$ value. Now the definition of a leaf set also changes. A leaf set is a nonempty set $T(v,j,k)$ if $j=0$ or if $j>0$ and $T(v,j-1,2k)=T(v,j-1,2k+1)=\emptyset$. The collection $S_{v,l}$ over all leaf sets is a partition of $S$. 
+
+Keys from different leaf sets within the same tree may collide. Additionally, keys belonging to the same leaf set with $j > 0$ can now also collide (note that the argument showing that leaf sets with $j = 0$ do not introduce new collisions remains unchanged). Each such leaf set with $j > 0$ has size less than $\eta_i$. By analyzing the expression $\frac{1}{2} \sum_j b_j^2$ under the constraint $\sum_j b_j = n$, where $b_j$ denotes the size of each leaf set, we observe that the number of these collisions can be upper bounded by $\frac{1}{2} n \eta_i$. Therefore, the final collision bound becomes:
+\[
+    \frac{1}{2}n\eta_i +\sum_v{\sum_{l_1<l_2}|S_{vl_1}|\cdot |S_{vl_2}|}
+\]
+\noindent We will modify $a_r$ so that the number of collisions will be bounded by:
+
+\[
+\frac{1}{2}n\eta_i + \frac{1}{2^{p_{i+1}-p_i}}\sum_v{\sum_{l_1<l_2}|S_{vl_1}|\cdot |S_{vl_2}|}
+\]
+
+\noindent To show that satisfying this bound at every stage yields a hash function with at most $3\Phi^2 n$ collisions, a technical analysis involving the solution of certain recurrence relations is required. We do not include the proof here; the full argument can be found in~\cite{ruzic2008efficient}.
+
+\subsubsection{Calculating Labels \texorpdfstring{$(v,j,k)$}{(v,j,k)} of Leaf Sets}
+We will need to construct a list of labels $(v, j, k)$ corresponding to the leaf sets. Unlike in the previous case --- where all such labels satisfied $j = 0$ --- this task is no longer straightforward. From this point on, we will refer to the nodes associated with these leaf sets as \emph{target nodes}. We also assume that $\eta_i \geq 2$, since the case $\eta_i = 1$ reduces to the variant discussed in the subsection 3.1.3.
+
+Let us consider a forest of full binary trees, each indexed by a distinct value $v$. For any key $x$, we treat it as residing in the tree indexed by $\left\lfloor h(x)/2^{\Psi - p_i} \right\rfloor$, specifically in the node labeled $(0, \phi(x))$. We say that a node $u$ \emph{covers} a key $x$ if $x$ lies within the subtree rooted at $u$. The goal of our algorithm is to traverse this forest and construct a complete list of target nodes, each identified by its $(v, j, k)$ label.
+
+First, we sort the keys according to the pair $\left(\lfloor h(x)/2^{\Psi - p_i} \rfloor, \phi(x)\right)$. Let the resulting sorted sequence be denoted by $x_l$ for $0 \leq l < n$. With this ordering, keys from the same tree appear consecutively (due to sorting by the first coordinate), and within each tree, they are arranged from left to right (based on the second coordinate). An important observation is that each target node will cover a contiguous segment of the sorted keys, and these segments are pairwise disjoint. During the execution of the algorithm, the following Invariant will be maintained.
+
+\begin{invariant}
+After processing the key $x_l$, the list of nodes consists of target nodes whose corresponding segments end strictly before $x_l$. All processed but not yet covered keys form a contiguous suffix $x_{l-c+1}, x_{l-c+2}, \dots, x_l$, where $c$ denotes the length of this suffix. The algorithm is currently positioned at a node that covers this entire suffix. Moreover:
+\begin{itemize}
+    \item If $c < \eta_i$, then this node is the highest possible node covering the suffix; that is, it has no parent or its parent is an ancestor of a previously added target node.
+    \item If $c \geq \eta_i$, then this node is a leaf node (i.e., it satisfies $j = 0$).
+\end{itemize}
+\end{invariant}
+
+\noindent If the algorithm preserves Invariant 1, it follows directly that the list it computes is the list of target nodes.
+
+At the beginning, satisfying the Invariant 1 is straightforward: we initialize the target node list as empty and set the algorithm's current position to the node $(\lfloor h(x_1)/2^{\Psi - p_i} \rfloor, 0, \Phi)$. Throughout the execution, we also maintain the value of $c$ to reflect the current length of the uncovered suffix.
+
+
+Suppose we have already processed key $x_l$ and the Invariant 1 holds. We now proceed to process the next key, $x_{l+1}$. Let $(v, j, k)$ be the current position of the algorithm. We distinguish between the following cases:
+
+\begin{itemize}
+    \item $v \neq \lfloor h(x_{l+1})/2^{\Psi - p_i} \rfloor$ --- the key $x_{l+1}$ belongs to a different tree. We add the current node $(v, j, k)$ to the target node list and move to the root of the new tree: $(\lfloor h(x_{l+1})/2^{\Psi - p_i} \rfloor, 0, \Phi)$.
+    \item $(k+1)2^j \leq \phi(x_{l+1})$ --- the key $x_{l+1}$ lies outside the subtree rooted at $(v, j, k)$ but still within the same tree. We add $(v, j, k)$ to the target node list and move to the right child of the lowest common ancestor of $(v, j, k)$ and the node containing $x_{l+1}$.
+    \item $\phi(x_{l+1}) < (k+1)2^j$ --- the key $x_{l+1}$ is within the subtree rooted at $(v, j, k)$. Then:
+    \begin{itemize}
+        \item If $c + 1 < \eta_i$, we make no changes and proceed.
+        \item If $x_{l - c + 1}$ and $x_{l+1}$ are located in the same node, we simply move to that node and continue.
+        \item Otherwise, we traverse to the lowest common ancestor of the nodes containing $x_{l - c + 1}$ and $x_{l+1}$, and move to its left child --- denoted $(v, j', k')$. We then add this node to the target list, update $c$ accordingly, and move to the right sibling of $(v, j', k')$.
+    \end{itemize}
+\end{itemize}
+
+All movements to the lowest common ancestor are carried out in a naive manner --- by either repeatedly descending to a child of the current node or moving upwards to its parent. We omit the details of how the Invariant 1 remains satisfied in each case.
+
+It remains to analyze the time complexity of the algorithm. We claim that the total number of nodes traversed in the forest is $O(n)$. To justify this, we observe that for every traversed node, we can \emph{charge} the last added target node that covered a key set of size at least $\frac{1}{2} \eta_i$. Each such target node incurs a cost of at most $O(\Phi)$: initially, we may ascend toward the root, but no more than the height of the tree, which is bounded by $\Phi$. Once we begin descending again, we must have $c \geq \eta_i$, meaning we are guaranteed to encounter a new target node that covers a sufficiently large segment --- of size at least $\frac{1}{2} \eta_i$ --- before we return to upward traversal.
+
+Since the maximum number of disjoint leaf sets of size at least $\frac{1}{2} \eta_i$ is at most $\frac{2n}{\eta_i}$, the total number of such charged target nodes is $O(\frac{n}{\eta_i})$, and each is charged at most $O(\Phi)$ times. Hence, the overall complexity is $O(n)$.
+
+\subsubsection{Modified \texorpdfstring{$X(v,j,k)$}{X(v,j,k)} and Key Subproblem}
+In the slower construction, the multiset variables $X(v,j,k)$ consisted simply of zeroes and ones. In the current setting, however, each $X(v,j,k)$ will be a multiset of binary strings of length $p_{i+1} - p_i$.
+
+One of the key subproblems we will need to address in the algorithm design is the following: given multisets $X(v,j,2k)$ and $X(v,j,2k+1)$, find a value $\delta \in \{0,1\}^{p_{i+1} - p_i}$ such that:
+\[
+    \sum_v \mathsf{coll}\left(X(v,j,2k), X(v,j,2k+1) \oplus \delta\right)
+    \leq \frac{1}{2^{p_{i+1} - p_i}} \sum_v \left|T(v,j,2k)\right| \cdot \left|T(v,j,2k+1)\right|.
+\]
+
+To compute such a value efficiently, we represent each multiset $X(v,j,k)$ as a segment tree built over an array $(m_i)$ indexed by $i \in \{0,1\}^{p_{i+1} - p_i}$, where $m_i$ stores the multiplicity of the binary string $i$ in $X(v,j,k)$. This representation is particularly convenient. For instance, flipping the $0$-th bit in all elements of $X(v,j,k)$ corresponds to swapping the two child subtrees at the root of the segment tree.
+
+In general, flipping the $l$-th most significant bit in each string of $X(v,j,k)$ results in swapping subtrees rooted at sibling nodes on the $l+1$-th \emph{layer} of the segment tree. Here, we define the root as lying on layer $0$, its children on layer $1$, and so on, up to layer $p_{i+1} - p_i$, which contains the leaves. Thus, operations such as bit-flipping can be interpreted as permutations of entire subtrees at the corresponding layer.
+
+To begin, we focus on a fixed value of $v$. We are given two trees: one representing $X(v,j,2k)$ and the other representing $X(v,j,2k+1)$ along with their array representations that we denote by $(u_r)$ for $X(v,j,2k)$ and by $(v_r)$ for $X(v,j,2k+1)$. Our objective is to construct $\delta$ by choosing its bits one by one, starting from the most significant. By $\delta_l$ we will denote a $\delta$ value that has already first $l$ bits determined. To do this, we traverse both trees in parallel, layer by layer. Suppose we are have computed $\delta_l$ and want to decide on the $l$-th bit of delta. To make this decision, we inspect layers $l$ and $l+1$ in both trees. Note that the value $\delta_l$ induces a specific permutation of the layers of the right tree. Accordingly, we write $(v_r^{\delta_l})$ to denote the permuted array that reflects the changes caused by $\delta_l$.
+
+We observe the following:
+\[
+    \sum_{2^l\leq r<2^{l+1}}{u_r \cdot v^{\delta_l}_r}
+    =
+    \sum_{2^l\leq r<2^{l+1}}{(u_{2r}\cdot v^{\delta_l}_{2r} + u_{2r + 1}\cdot v^{\delta_l}_{2r + 1})} +
+    \sum_{2^l\leq r<2^{l+1}}{(u_{2r}\cdot v^{\delta_l}_{2r+1} + u_{2r+1}\cdot v^{\delta_l}_{2r})}
+\]
+
+The left-hand side corresponds to the current collision upper bound when looking at $l$-th layer. The first sum on the right represents the updated bound if we set the $l$-th bit of $\delta$ to $0$, while the second sum corresponds to setting it to $1$. By choosing the option with the smaller value, we ensure that the upper bound on collisions is reduced by at least half at each step.
+
+Since the initial upper bound is $|T(v,j,2k)| \cdot |T(v,j,2k+1)|$, repeating this halving process across $p_{i+1} - p_i$ layers (starting from the layer 1) yields the desired final bound. Importantly, permutating the right layer to reflect current $\delta_l$ can be done on the fly. The total cost of this algorithm is $O(2^{p_{i+1}-p_i})$.
+
+Extending the algorithm to handle all values of $v$ is straightforward. At each layer, we iterate over every relevant $v$, compute the required sums, and select the next bit of $\delta$ accordingly.
+
+We will represent a collection of multisets sharing the same value of $j$ in a following form. We will divide the data into $p_{i+1} - p_i$ groups --- one for each layer. In the $l$-th group (starting from 1), we store the value of nodes of the $l$-th layer for all multisets, ordered first by $k$ and then by $v$ corresponding to each multiset $X(v, j, k)$. This structure enables computation of all $\delta$ values by the outlined algorithm and allows generation of the corresponding multisets for the next value of $j$ in the same representation, reflecting all modifications introduced by the computed $\delta$ values.
+
+\subsubsection{Final Changes to the Algorithm}
+The final algorithm proceeds as follows. First, we compute the list of labels corresponding to the leaf sets. Then, we iterate as before from $j = 0$ to $j = \Phi - 1$. In each iteration $j = \bar{j}$, we start with the list of multisets for $X(v,\bar{j},k)$ resulted from merging of multisets $X(v,\bar{j}-1,k)$. Using the label list, we compute the leaf sets $X(v,\bar{j},k)$, also in this representation.
+
+Next, we merge the two lists into a single one. This merging step is straightforward since the layers within each group are sorted. We then run the algorithm from the previous subsection to compute the appropriate $\delta$ values and construct the list of multisets $X(v,\bar{j}+1,k)$.
+
+The final step of each iteration is to apply all computed $\delta$ values to the array ($a_r$), ensuring it reflects the corresponding updates, and release the memory occupied by the previous multiset list.
+
+Before we move on to the time complexity analysis, we will need the following fact.
+
+\begin{fact}
+The total number of nonempty multisets $X(v,j,k)$ created during the $i$-th phase is at most $4n \cdot \frac{\Phi+1}{\eta_i}$.
+\end{fact}
+
+Let us now prove Fact 1. Fix a vertex $v$ and consider the tree rooted at the node labeled $(v, \Phi, 0)$. If $|T(v, \Phi, 0)|<\eta_i$, then no nonempty multisets $X(v,j,k)$ will be created during the main loop iteration from level $0$ up to $\Phi - 1$. So we only need to consider the case where $|T(v, \Phi, 0)| \geq \eta_i$.
+
+We define big leaf sets as those leaf sets in the tree with size at least $\frac{1}{2}\eta_i$, and small leaf sets as those with size smaller than $\frac{1}{2}\eta_i$. The maximum number of big leaf sets is $\frac{2|T(v,\Phi,0)|}{\eta_i}$. Each non-leaf set $T(v,j,k)$ can be associated with some big leaf set that lies in its subtree. Similarly, each small leaf set $T(v,j,k)$ is associated with the same big leaf set as its non-leaf parent. Now observe that each big leaf set $T(v,j,k)$ can have at most $2(\Phi - j)$ such associated sets --- at most one non-leaf and one small leaf set per level above. Therefore, the total number of nonempty multisets associated with a tree rooted at $(v,\Phi,0)$ is at most \mbox{$(2\Phi+1)\frac{2|T(v,\Phi,0)|}{\eta_i}$}. Summing this bound over all $v$ completes the proof.
+
+\vspace{1em}
+Finally, we analyze the time complexity of the algorithm. In phase $i$, each nonempty multiset $X(v,j,k)$ takes $O(2^{p_{i+1} - p_i}) = O\left(\frac{\eta_i}{\Phi}\right)$ time to process. Based on the earlier bound on the number of nonempty multisets, the total work done in phase $i$ is $O(n)$.
+
+Since there are $O(\log \Psi) = O(\log\log n)$ phases in total, the overall time complexity of the algorithm is $O(n \log\log n)$.
+
+\newpage
+
+\section{Implementation Overview}
+
+The implementation can be found at  
+\url{https://github.com/phanczar3/deterministic_hashing}.  
+The \texttt{src} directory contains four source files that implement the algorithms discussed in this paper:
+
+\begin{itemize}
+    \item \texttt{dd\_rand.cpp} – Double displacement procedure (randomized version). Hashes the keys without any collisions. Expected construction time: $O(n)$.
+    
+    \item \texttt{dd\_derand.cpp} – Double displacement procedure (derandomized version). Hashes the keys without any collisions. Construction time: $O(n \log n)$.
+    
+    \item \texttt{ruz\_1.cpp} – Ru\v{z}i\'{c}'s construction (slower procedure). Hashes the keys with at most $n$ collisions if $|U| \leq 2^{\lceil 2\log N - 2\log\log N \rceil}$. Construction time: $O(n \log^2 n)$.
+    
+    \item \texttt{ruz\_2.cpp} – Ru\v{z}i\'{c}'s construction (faster procedure). Hashes the keys with at most $3\Phi^2 n$ collisions if $|U| \leq 2^{\lceil 2\log N - 2\log\log N \rceil}$. Construction time: $O(n \log\log n)$.
+\end{itemize}
+
+\noindent Unfortunately, since our Ru\v{z}i\'{c}-based construction algorithms do not guarantee hashing without collisions, we cannot safely assume the collision bounds when universe reduction is required.
+
+The \texttt{tests} directory contains three sets of datasets:
+\begin{itemize}
+    \item \texttt{correctness} – A dataset with large keys, used to verify the correctness of \texttt{dd\_rand} and \texttt{dd\_derand}.
+
+    \item \texttt{correctness\_small} – A dataset where all keys are small enough that universe reduction is not required. This allows \texttt{ruz\_1} and \texttt{ruz\_2} to be tested for correctness.
+
+    \item \texttt{performance} – A dataset containing a large number of keys, potentially with large values, used to evaluate the scalability and performance of the algorithms.
+\end{itemize}
+
+\noindent In each dataset, a test case whose name has a prefix $x$ contains $2^x$ keys. The keys were generated so that large groups share the same suffix of least significant bits. Consequently, if the implemented algorithms were incorrect, this would likely yield a large number of collisions.
+
+To run any of the algorithms on a selected dataset, use the following command format:
+
+\begin{center}
+\texttt{make check-\textit{<dataset>}-\textit{<algorithm\_name>}}
+\end{center}
+
+\noindent For example, the command \texttt{make check-correctness-dd\_derand}  
+executes the \texttt{dd\_derand} algorithm on the correctness test cases.
+
+\vspace{1em}
+Lastly, we present two final experimental results. The first is a figure illustrating the number of collisions of algorithms \texttt{ruz\_1} and \texttt{ruz\_2} on the \texttt{correctness\_small} dataset, alongside the corresponding theoretical upper bounds. The second is a table summarizing the timing results of all algorithms on the \texttt{performance} dataset. 
+
+Interestingly, the numbers of collisions from \texttt{ruz\_1} appear to follow a regular pattern, which may be attributed to the specific structure of the \texttt{correctness\_small} dataset. Also, the execution time of \texttt{ruz\_2} increases significantly for larger test cases. This is likely due to the fact that the keys in those cases are larger than in earlier ones, leading to increased memory usage.
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.9\linewidth]{collisions.png}
+    \caption{Collisions of ruz\_1 and ruz\_2 on \texttt{correctness\_small} dataset}
+    \label{fig:algo-log-plot}
+\end{figure}
+
+\begin{center}
+\begin{table}[htbp]
+  \centering
+  \begin{threeparttable}
+    \caption{
+      Average timing measurements (in seconds) for all algorithms across test cases from \texttt{performance} dataset
+    }
+    \label{tab:algo-timings}
+    \begin{tabular}{@{} rrrrrr @{}}
+      \toprule
+      Test case         & dd\_rand & dd\_derand & ruz\_1 & ruz\_2  \\ 
+      \midrule
+      \texttt{10\_b0.in} & 0.001    & 0.001      & 0.003  & 0.006   \\
+      \texttt{11\_b0.in} & 0.001    & 0.003      & 0.003  & 0.011   \\
+      \texttt{12\_b0.in} & 0.003    & 0.005      & 0.008  & 0.023   \\
+      \texttt{13\_b0.in} & 0.006    & 0.011      & 0.017  & 0.067   \\
+      \texttt{14\_b0.in} & 0.012    & 0.026      & 0.031  & 0.174   \\
+      \texttt{15\_b0.in} & 0.027    & 0.059      & 0.051  & 0.175   \\
+      \texttt{16\_b0.in} & 0.058    & 0.135      & 0.157  & 0.386   \\
+      \texttt{17\_b0.in} & 0.126    & 0.324      & 0.358  & 1.422   \\
+      \texttt{18\_b0.in} & 0.264    & 0.768      & 0.659  & 2.125   \\
+      \texttt{19\_b0.in} & 0.550    & 1.764      & 1.627  & \textbf{16.355}  \\
+      \texttt{20\_b0.in} & 1.123    & 4.216      & 4.210  & \textbf{44.110}  \\
+      \bottomrule
+    \end{tabular}
+    \begin{tablenotes}[flushleft]
+      \footnotesize
+      \item 
+      Benchmarks were performed on a Mac with an M1 processor and 16\,GB of RAM.
+    \end{tablenotes}
+  \end{threeparttable}
+\end{table}
+\end{center}
+
+\bibliography{references}
+
+\end{document}
