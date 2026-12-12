@@ -1,54 +1,71 @@
-# Deterministic Hashing – Bachelor Thesis Code
+# Deterministic Hashing
 
-This repository contains the source code developed for my bachelor thesis named "Deterministic Hashing".
+C++ implementations of deterministic static dictionary constructions: given a fixed set of *n* integer keys, build a hash function with few or no collisions, **without using randomness**. Written for my bachelor thesis at the University of Wrocław (supervisor: Dr. Paweł Gawrychowski).
 
-## Source Files (`src/`)
+## Why deterministic hashing?
 
-The repository contains four C++ implementations of static dictionary construction algorithms:
+Hash tables are fast on average, but their worst case depends on the keys. A fixed hash function can be defeated by keys that all collide, and a randomized one only gives guarantees in expectation. Deterministic constructions give a **guaranteed** bound on collisions for every input, which matters when keys may be adversarial (for example, hash-flooding attacks) or when results must be reproducible.
 
-- `dd_rand.cpp` – Double displacement procedure (randomized version).  
-  Hashes keys without collisions.  
-  Expected construction time: **O(n)**.
+## Algorithms (`src/`)
 
-- `dd_derand.cpp` – Double displacement procedure (derandomized version).  
-  Hashes keys without collisions.  
-  Construction time: **O(n log n)**.
+| File | Algorithm | Result | Construction time |
+|---|---|---|---|
+| `dd_rand.cpp` | Double displacement, randomized | No collisions | O(n) expected |
+| `dd_derand.cpp` | Double displacement, derandomized | No collisions | O(n log n) |
+| `ruz_1.cpp` | Ružić's slower construction | At most *n* collisions, for \|U\| ≤ 2<sup>⌈2 log N − 2 log log N⌉</sup> | O(n log² n) |
+| `ruz_2.cpp` | Ružić's faster construction | At most *Φ²n* collisions, same universe bound | O(n log log n) |
 
-- `ruz_1.cpp` – Ružić's slower construction.  
-  Allows up to *n* collisions if |U| ≤ 2<sup>⌈2log N - 2loglogN⌉</sup>.  
-  Construction time: **O(n log² n)**.
+*N* is the smallest power of two ≥ *n*; *U* is the universe of keys. Collisions count unordered pairs of distinct keys with equal hash values.
 
-- `ruz_2.cpp` – Ružić's faster construction.  
-  Allows up to *Φ<sup>2</sup>n* collisions under the same universe constraint.  
-  Construction time: **O(n log log n)**.
+The thesis covers double displacement in full. Ružić's faster construction is described and implemented only partially, because of its complexity.
 
----
+## Construction time
 
-## Test Datasets (`tests/`)
+Average construction time in seconds (excluding I/O), from the thesis, on an Apple M1 with 16 GB RAM:
 
-The `tests` directory includes three datasets:
+| Keys | dd_rand | dd_derand | ruz_1 | ruz_2 |
+|---|---|---|---|---|
+| 2<sup>10</sup> | 0.001 | 0.001 | 0.003 | 0.006 |
+| 2<sup>14</sup> | 0.012 | 0.026 | 0.031 | 0.174 |
+| 2<sup>16</sup> | 0.058 | 0.135 | 0.157 | 0.386 |
+| 2<sup>18</sup> | 0.264 | 0.768 | 0.659 | 2.125 |
+| 2<sup>20</sup> | 1.123 | 4.216 | 4.210 | 44.110 |
 
-- `correctness/`  
-  Test cases with large keys, used to verify `dd_rand` and `dd_derand`.
+`dd_rand`, `dd_derand` and `ruz_1` scale as their bounds predict. `ruz_2` slows down sharply on the largest inputs, most likely because those keys are larger and push up memory use.
 
-- `correctness_small/`  
-  Keys are small enough that universe reduction is not required.  
-  Used for testing `ruz_1` and `ruz_2`.
+## Running it
 
-- `performance/`  
-  Large-scale benchmarks, possibly with large key values.  
-  Used to assess scalability and performance.
-
-> Test case filenames use a numeric prefix:  
-> A file named `10_s0.in` contains *2<sup>10</sup>* keys, `11_s0.in` contains *2<sup>11</sup>* keys, and so on.
-
----
-
-##  Running the Code
-
-To run any algorithm on a dataset, use the following command format:
+Requirements: a C++11 compiler and Python 3.
 
 ```bash
-make check-<dataset>-<algorithm_name>
+make check-<dataset>-<algorithm>
+# e.g.
+make check-correctness-dd_derand
+make check-performance-dd_rand
 ```
-The following command runs the selected algorithm on all test cases from the specified dataset and displays the number of collisions this hashing yielded.
+
+This compiles the algorithm, runs it on every test case in the dataset, checks the output format and prints the number of collisions per test. Add `DEBUG=1` to build with AddressSanitizer and debug assertions.
+
+Each program reads *n* followed by *n* distinct keys on standard input, and prints every key with its hash value.
+
+### Datasets (`tests/`)
+
+| Dataset | Used for |
+|---|---|
+| `correctness/` | Large keys; verifies `dd_rand` and `dd_derand` |
+| `correctness_small/` | Keys small enough that no universe reduction is needed; verifies `ruz_1` and `ruz_2` |
+| `performance/` | Large inputs, for timing and scalability |
+
+A file named `x_….in` contains 2<sup>x</sup> keys (for example `20_b0.in` has 1,048,576 keys). Keys are generated so that large groups share the same suffix of least-significant bits, so an incorrect implementation would likely show many collisions.
+
+## Thesis
+
+The full thesis ("Deterministic Hashing") is in `thesis/`: `thesis.tex` with `references.bib`, plus the presentation slides in `thesis_presentation.tex`.
+
+## Limitations
+
+This is research code written to validate the algorithms, not an optimized library:
+
+- each algorithm is a standalone program, not a reusable API;
+- hash functions are composed through `std::function`, which adds indirection on every lookup;
+- the timings above come from the thesis setup, not a benchmark harness.
