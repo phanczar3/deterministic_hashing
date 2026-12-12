@@ -13,7 +13,7 @@ Hash tables are fast on average, but their worst case depends on the keys. A fix
 | `dd_rand.cpp` | Double displacement, randomized | No collisions | O(n) expected |
 | `dd_derand.cpp` | Double displacement, derandomized | No collisions | O(n log n) |
 | `ruz_1.cpp` | Ružić's slower construction | At most *n* collisions, for \|U\| ≤ 2<sup>⌈2 log N − 2 log log N⌉</sup> | O(n log² n) |
-| `ruz_2.cpp` | Ružić's faster construction | At most *Φ²n* collisions, same universe bound | O(n log log n) |
+| `ruz_2.cpp` | Ružić's faster construction | At most *3Φ²n* collisions, same universe bound | O(n log log n) |
 
 *N* is the smallest power of two ≥ *n*; *U* is the universe of keys. Collisions count unordered pairs of distinct keys with equal hash values.
 
@@ -60,7 +60,7 @@ A file named `x_….in` contains 2<sup>x</sup> keys (for example `20_b0.in` has 
 
 ## Thesis
 
-The full thesis ("Deterministic Hashing") is in `thesis/`: `thesis.tex` with `references.bib`, plus the presentation slides in `thesis_presentation.tex`.
+**[Read the thesis (PDF)](thesis/thesis.pdf)**: "Deterministic Hashing", 17 pages. The LaTeX source (`thesis.tex`, `references.bib`) and the presentation slides (`thesis_presentation.tex`) are in the same folder.
 
 ## Limitations
 
